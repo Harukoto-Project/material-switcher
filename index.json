@@ -45,6 +45,21 @@
           },
           "url": "https://raw.githubusercontent.com/Harukoto-Project/material-switcher/vpm/packages/com.harukoto.material-switcher-0.2.2.zip",
           "zipSHA256": "5b460a1a19414a4b0ade4a4c00ed000f69fac945c31825b321e77b9811ffba15"
+        },
+        "0.2.3": {
+          "name": "com.harukoto.material-switcher",
+          "version": "0.2.3",
+          "displayName": "Material Switcher",
+          "description": "Browse and replace materials on multiple avatar renderers in the Unity Editor.",
+          "unity": "2022.3",
+          "license": "Apache-2.0",
+          "author": {
+            "name": "Harukoto Project",
+            "email": "128772893+Harukotokoto@users.noreply.github.com",
+            "url": "https://github.com/Harukoto-Project"
+          },
+          "url": "https://raw.githubusercontent.com/Harukoto-Project/material-switcher/vpm/packages/com.harukoto.material-switcher-0.2.3.zip",
+          "zipSHA256": "e8bd4ac31ac3f15ca7461600690ad1e2137f52e4142b32f636f704e2e7dda4c4"
         }
       }
     }
