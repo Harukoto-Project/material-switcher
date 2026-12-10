@@ -13,8 +13,6 @@ namespace Harukoto.MaterialPreviewer
 
         [SerializeField] private GameObject target;
         [SerializeField] private DefaultAsset folder;
-        [SerializeField] private Renderer rendererTarget;
-        [SerializeField] private int slot;
 
         private Renderer[] renderers = Array.Empty<Renderer>();
         private MaterialGroup[] groups = Array.Empty<MaterialGroup>();
@@ -26,7 +24,6 @@ namespace Harukoto.MaterialPreviewer
         private GUIContent[] candidateLabels = Array.Empty<GUIContent>();
         private bool refreshRenderers = true;
         private bool refreshCandidates = true;
-        private bool selectFirstGroup = true;
         private Vector2 scrollPosition;
         private int language;
 
@@ -94,13 +91,7 @@ namespace Harukoto.MaterialPreviewer
             }
 
             if (Event.current.type == EventType.Layout)
-            {
                 groups = MaterialGroup.Collect(renderers);
-                if (groups.Length > 0 && (selectFirstGroup || rendererTarget) &&
-                    !groups.Any(group => group.Slots.Contains((rendererTarget, slot))))
-                    (rendererTarget, slot) = groups[0].Slots[0];
-                selectFirstGroup = false;
-            }
             if (groups.Length == 0)
             {
                 EditorGUILayout.HelpBox(T(Message.NoSlots), MessageType.Info);
@@ -138,9 +129,6 @@ namespace Harukoto.MaterialPreviewer
         private void SetTarget(GameObject value)
         {
             target = IsSceneObject(value) ? value : null;
-            rendererTarget = null;
-            slot = 0;
-            selectFirstGroup = true;
             selectedSlots.Clear();
             pickerGroup = null;
             pickerSlots = null;
@@ -187,42 +175,63 @@ namespace Harukoto.MaterialPreviewer
 
         private void DrawGroups()
         {
-            MaterialGroup active = groups.FirstOrDefault(group => group.Slots.Contains((rendererTarget, slot)));
-            bool editable = !EditorApplication.isPlayingOrWillChangePlaymode;
-            EditorGUILayout.Space();
+            bool hasCandidates = candidates.Length > 0;
+            if (!hasCandidates)
+                EditorGUILayout.HelpBox(T(folder ? Message.EmptyFolder : Message.ChooseFolder), MessageType.Info);
+
             EditorGUILayout.LabelField(T(Message.Slots), EditorStyles.boldLabel);
             foreach (MaterialGroup group in groups)
             {
-                bool expanded = group == active;
                 selectedSlots.TryGetValue(group.Key, out var selection);
-                using var panel = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    Rect foldout = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight, GUILayout.Width(14));
-                    if (EditorGUI.Foldout(foldout, expanded, GUIContent.none) != expanded)
-                    {
-                        (rendererTarget, slot) = expanded ? (null, 0) : group.Slots[0];
-                        GUIUtility.ExitGUI();
-                    }
+                EditorGUILayout.Space(3);
+                using var section = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+                Material current = group.Material;
+                var title = new GUIContent(current ? current.name : T(Message.EmptySlot), AssetDatabase.GetAssetPath(current));
+                EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
 
-                    Material current = group.Material;
-                    var label = new GUIContent(current ? current.name : T(Message.EmptySlot), T(Message.ChooseMaterial));
-                    Rect field = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
-                    using var disabled = new EditorGUI.DisabledScope(!editable || !group.Slots.Any(entry => IsSelected(selection, entry)));
-                    if (EditorGUI.DropdownButton(field, label, FocusType.Keyboard))
-                    {
-                        pickerGroup = group;
-                        pickerSlots = group.Slots.Where(entry => IsSelected(selection, entry)).ToArray();
-                        EditorGUIUtility.ShowObjectPicker<Material>(current, false, string.Empty, GetInstanceID());
-                    }
+                var disabled = EditorApplication.isPlayingOrWillChangePlaymode ||
+                    !group.Slots.Any(entry => IsSelected(selection, entry));
+                using (new EditorGUI.DisabledScope(disabled))
+                {
+                    DrawReplacement(group, selection);
+                    if (hasCandidates)
+                        DrawSwitcher(group, selection);
                 }
 
-                if (expanded)
-                    DrawGroupContents(group, selection, editable);
+                DrawRenderers(group, selection);
             }
         }
 
-        private void DrawGroupContents(MaterialGroup group, HashSet<(Renderer Renderer, int Index)> selection, bool editable)
+        private void DrawReplacement(MaterialGroup group, HashSet<(Renderer Renderer, int Index)> selection)
+        {
+            EditorGUILayout.LabelField(T(Message.Replacement), EditorStyles.miniLabel);
+            Rect field = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
+            string controlName = $"MaterialReplacement-{group.Key}";
+            Event evt = Event.current;
+            bool clicked = evt.type == EventType.MouseDown && evt.button == 0 && field.Contains(evt.mousePosition);
+            bool activated = evt.type == EventType.KeyDown && GUI.GetNameOfFocusedControl() == controlName &&
+                (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter || evt.keyCode == KeyCode.Space);
+            bool openPicker = GUI.enabled && (clicked || activated);
+            if (openPicker)
+                evt.Use();
+
+            // Use the Inspector's object field appearance and drag-and-drop handling.
+            GUI.SetNextControlName(controlName);
+            var replacement = (Material)EditorGUI.ObjectField(field, group.Material, typeof(Material), false);
+            if (openPicker)
+            {
+                GUI.FocusControl(controlName);
+                pickerGroup = group;
+                pickerSlots = group.Slots.Where(entry => IsSelected(selection, entry)).ToArray();
+                EditorGUIUtility.ShowObjectPicker<Material>(group.Material, false, string.Empty, GetInstanceID());
+            }
+            else if (GUI.enabled && replacement != group.Material)
+            {
+                ApplyMaterial(group, group.Slots.Where(entry => IsSelected(selection, entry)), replacement);
+            }
+        }
+
+        private void DrawRenderers(MaterialGroup group, HashSet<(Renderer Renderer, int Index)> selection)
         {
             EditorGUILayout.LabelField("Renderer", EditorStyles.miniBoldLabel);
             foreach (var entries in group.Slots.Where(entry => entry.Renderer).GroupBy(entry => entry.Renderer))
@@ -250,30 +259,19 @@ namespace Harukoto.MaterialPreviewer
                 else
                     selection.ExceptWith(entries);
             }
-
-            DrawSwitcher(group, selection, editable);
         }
 
         private static bool IsSelected(HashSet<(Renderer Renderer, int Index)> selection, (Renderer Renderer, int Index) entry)
             => selection == null || selection.Contains(entry);
 
-        private void DrawSwitcher(MaterialGroup group, HashSet<(Renderer Renderer, int Index)> selection, bool editable)
+        private void DrawSwitcher(MaterialGroup group, HashSet<(Renderer Renderer, int Index)> selection)
         {
-            EditorGUILayout.Space();
-            if (!folder || candidates.Length == 0)
-            {
-                string message = folder ? T(Message.EmptyFolder) : T(Message.ChooseFolder);
-                EditorGUILayout.HelpBox(message, MessageType.Info);
-                return;
-            }
-
             int currentIndex = Array.IndexOf(candidates, group.Material);
             EditorGUILayout.LabelField(T(Message.SwitchGroup), currentIndex < 0
                 ? string.Format(T(Message.CandidateCount), candidates.Length)
                 : $"{currentIndex + 1} / {candidates.Length}");
 
             using var row = new EditorGUILayout.HorizontalScope();
-            using var disabled = new EditorGUI.DisabledScope(!editable || !group.Slots.Any(entry => IsSelected(selection, entry)));
             int nextIndex = currentIndex;
             if (GUILayout.Button(new GUIContent("←", T(Message.Previous)), EditorStyles.miniButtonLeft, GUILayout.Width(30)))
                 nextIndex = currentIndex <= 0 ? candidates.Length - 1 : currentIndex - 1;
@@ -325,7 +323,6 @@ namespace Harukoto.MaterialPreviewer
 
             // Keep the checked slots active if their new material joins another group.
             selectedSlots[material ? material.GetInstanceID() : 0] = updated.ToHashSet();
-            (rendererTarget, slot) = updated[0];
             Repaint();
         }
 
