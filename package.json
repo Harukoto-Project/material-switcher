@@ -1,8 +1,13 @@
 {
   "name": "com.harukoto.material-switcher",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "displayName": "Material Switcher",
   "description": "Browse and replace materials on multiple avatar renderers in the Unity Editor.",
   "unity": "2022.3",
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Harukoto Project",
+    "email": "128772893+Harukotokoto@users.noreply.github.com",
+    "url": "https://github.com/Harukoto-Project"
+  }
 }
