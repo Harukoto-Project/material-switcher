@@ -8,26 +8,33 @@ VRChatアバターの髪色などを、UnityのSceneビューで見ながら矢�
 
 ## インストール
 
+**VCC / ALCOM** — VCCの `Settings > Packages` またはALCOMの `Packages` で `Add Repository` を選び、下のURLを入力します。対象プロジェクトのパッケージ管理画面で **Material Switcher** を追加してください。
+
+```text
+https://raw.githubusercontent.com/Harukoto-Project/material-switcher/vpm/index.json
+```
+
 **Git URL** — `Window > Package Manager` の `+` から `Add package from git URL...` を選び、次のURLを入力します。
 
 ```text
 https://github.com/Harukoto-Project/material-switcher.git
 ```
 
-**Unity Package** — [GitHub Releases](https://github.com/Harukoto-Project/material-switcher/releases)から `.unitypackage` をダウンロードし、`Assets > Import Package > Custom Package...` で読み込みます。
+**リポジトリ追加用 Unity Package** — [Material-Switcher-Repository.unitypackage](https://raw.githubusercontent.com/Harukoto-Project/material-switcher/vpm/Material-Switcher-Repository.unitypackage) を読み込みます。表示されたウィンドウの `Add to VCC` または `Add to ALCOM` を押し、アプリでリポジトリの追加を確定します。ウィンドウは `Harukoto Project > Add Material Switcher Repository` からも開けます。その後、VCCまたはALCOMで **Material Switcher** を追加します。
 
-同じプロジェクトではどちらか一方の方法でインストールしてください。
+同じプロジェクトにツールを入れるときはVPMとGit URLのどちらかを使います。旧版の本体入り `.unitypackage` から移行する場合は、先にUnityで旧版の `Assets/MaterialSwitcher` を取り除いてください。
 
 ## 使い方
 
-1. Hierarchyでアバターまたは髪のオブジェクトを選び、`Tools > Material Switcher` を開きます。別の対象に切り替えるときは `選択中を使用` を押します。
-2. Projectのマテリアルフォルダを指定し、`Renderer` と変更するスロットを選びます。候補には子フォルダ内の `.mat` も含まれます。
-3. `←` / `→` または候補のドロップダウンで切り替えます。変更は選んだスロットにその場で反映され、UnityのUndoで戻せます。残したい変更はシーンまたはPrefabを保存します。
+1. Hierarchyでアバターまたは髪のオブジェクトを選び、`Harukoto Project > Material Switcher` を開きます。別の対象に切り替えるときは `選択中を使用` を押します。
+2. マテリアルの行を展開し、変更するRendererにチェックを入れます。各Renderer名の横に、そのマテリアルが使われているスロット番号が表示されます。
+3. マテリアル名をクリックするとUnity標準のピッカーが開きます。Projectのマテリアルフォルダを指定すると、子フォルダを含む `.mat` を `←` / `→` やドロップダウンでも切り替えられます。
+4. 選択したRendererの該当スロットに変更が反映されます。置き換えはUnityのUndoで一括して戻せます。変更を残すにはシーンまたはPrefabを保存します。
 
 `Language` から日本語・English・한국어・简体中文・繁體中文（台灣）を選べます。
 
 ## リリース
 
-ブランチへプッシュすると、GitHub Actionsが `.unitypackage` を生成し、コミットSHAの先頭8桁をタイトルとタグに使ったリリースドラフトへ添付します。ドラフトを公開すると Releases からダウンロードできるようになります。
+ブランチへプッシュすると、GitHub Actionsがリポジトリ追加用の `.unitypackage` を生成し、コミットSHAの先頭8桁をタイトルとタグに使ったリリースドラフトへ添付します。`main` に新しい `package.json` のバージョンをプッシュすると、VPMリポジトリにそのバージョンが追加されます。
 
 [コントリビュート](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)

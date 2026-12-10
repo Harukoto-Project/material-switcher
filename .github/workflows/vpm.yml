@@ -1,0 +1,41 @@
+name: Publish VPM package
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-vpm
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6.0.2
+
+      - name: Update VPM listing
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          if git ls-remote --exit-code --heads origin refs/heads/vpm; then
+            git fetch --depth=1 origin refs/heads/vpm
+            base=$(git rev-parse FETCH_HEAD)
+          else
+            status=$?
+            if [[ "$status" != 2 ]]; then exit "$status"; fi
+            base=$(git commit-tree "$(git mktree </dev/null)" -m 'Initialize VPM distribution')
+          fi
+
+          git worktree add --detach dist/vpm "$base"
+          python3 .github/scripts/publish_vpm.py dist/vpm "$GITHUB_REPOSITORY"
+          python3 .github/scripts/build_unitypackage.py dist/vpm/Material-Switcher-Repository.unitypackage
+          git -C dist/vpm add -- index.json packages Material-Switcher-Repository.unitypackage
+          if ! git -C dist/vpm diff --cached --quiet; then
+            git -C dist/vpm commit -m "Publish VPM package from ${GITHUB_SHA:0:8}"
+            git -C dist/vpm push origin HEAD:refs/heads/vpm
+          fi

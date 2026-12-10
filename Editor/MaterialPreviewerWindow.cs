@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -8,7 +9,7 @@ namespace Harukoto.MaterialPreviewer
 {
     internal sealed class MaterialPreviewerWindow : EditorWindow
     {
-        private const string MenuPath = "Tools/Material Switcher";
+        private const string MenuPath = "Harukoto Project/Material Switcher";
 
         [SerializeField] private GameObject target;
         [SerializeField] private DefaultAsset folder;
@@ -16,11 +17,16 @@ namespace Harukoto.MaterialPreviewer
         [SerializeField] private int slot;
 
         private Renderer[] renderers = Array.Empty<Renderer>();
-        private GUIContent[] rendererLabels = Array.Empty<GUIContent>();
+        private MaterialGroup[] groups = Array.Empty<MaterialGroup>();
+        private readonly Dictionary<int, HashSet<(Renderer Renderer, int Index)>> selectedSlots =
+            new Dictionary<int, HashSet<(Renderer Renderer, int Index)>>();
+        private MaterialGroup pickerGroup;
+        private (Renderer Renderer, int Index)[] pickerSlots;
         private Material[] candidates = Array.Empty<Material>();
         private GUIContent[] candidateLabels = Array.Empty<GUIContent>();
         private bool refreshRenderers = true;
         private bool refreshCandidates = true;
+        private bool selectFirstGroup = true;
         private Vector2 scrollPosition;
         private int language;
 
@@ -53,9 +59,12 @@ namespace Harukoto.MaterialPreviewer
         }
 
         private void OnSelectionChange() => Repaint();
+        private void OnFocus() => Repaint();
 
         private void OnGUI()
         {
+            if (HandleMaterialPicker())
+                return;
             using var scroll = new EditorGUILayout.ScrollViewScope(scrollPosition);
             scrollPosition = scroll.scrollPosition;
 
@@ -84,27 +93,21 @@ namespace Harukoto.MaterialPreviewer
                 return;
             }
 
-            int rendererIndex = Array.IndexOf(renderers, rendererTarget);
-            int nextRendererIndex = EditorGUILayout.Popup(new GUIContent("Renderer"), rendererIndex, rendererLabels);
-            if (nextRendererIndex != rendererIndex)
+            if (Event.current.type == EventType.Layout)
             {
-                rendererTarget = renderers[nextRendererIndex];
-                slot = 0;
+                groups = MaterialGroup.Collect(renderers);
+                if (groups.Length > 0 && (selectFirstGroup || rendererTarget) &&
+                    !groups.Any(group => group.Slots.Contains((rendererTarget, slot))))
+                    (rendererTarget, slot) = groups[0].Slots[0];
+                selectFirstGroup = false;
             }
-
-            if (!rendererTarget)
-                return;
-
-            Material[] materials = rendererTarget.sharedMaterials;
-            if (materials.Length == 0)
+            if (groups.Length == 0)
             {
                 EditorGUILayout.HelpBox(T(Message.NoSlots), MessageType.Info);
                 return;
             }
 
-            slot = Mathf.Clamp(slot, 0, materials.Length - 1);
-            DrawSlots(materials);
-            DrawSwitcher(materials[slot]);
+            DrawGroups();
         }
 
         private void DrawInputs()
@@ -137,6 +140,10 @@ namespace Harukoto.MaterialPreviewer
             target = IsSceneObject(value) ? value : null;
             rendererTarget = null;
             slot = 0;
+            selectFirstGroup = true;
+            selectedSlots.Clear();
+            pickerGroup = null;
+            pickerSlots = null;
             refreshRenderers = true;
         }
 
@@ -150,18 +157,6 @@ namespace Harukoto.MaterialPreviewer
                     .Where(item => item is MeshRenderer || item is SkinnedMeshRenderer)
                     .ToArray()
                 : Array.Empty<Renderer>();
-            var root = target ? target.transform : null;
-            rendererLabels = renderers.Select(item =>
-            {
-                string path = AnimationUtility.CalculateTransformPath(item.transform, root);
-                return new GUIContent(string.IsNullOrEmpty(path) ? target.name : path);
-            }).ToArray();
-
-            if (Array.IndexOf(renderers, rendererTarget) < 0)
-            {
-                rendererTarget = renderers.FirstOrDefault();
-                slot = 0;
-            }
         }
 
         private void LoadCandidates()
@@ -190,24 +185,79 @@ namespace Harukoto.MaterialPreviewer
             }).ToArray();
         }
 
-        private void DrawSlots(Material[] materials)
+        private void DrawGroups()
         {
+            MaterialGroup active = groups.FirstOrDefault(group => group.Slots.Contains((rendererTarget, slot)));
+            bool editable = !EditorApplication.isPlayingOrWillChangePlaymode;
             EditorGUILayout.Space();
             EditorGUILayout.LabelField(T(Message.Slots), EditorStyles.boldLabel);
-            using var slots = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
-            for (int index = 0; index < materials.Length; index++)
+            foreach (MaterialGroup group in groups)
             {
-                using var row = new EditorGUILayout.HorizontalScope();
-                if (GUILayout.Toggle(slot == index, T(Message.Slot, index + 1), EditorStyles.miniButton, GUILayout.Width(85)))
-                    slot = index;
+                bool expanded = group == active;
+                selectedSlots.TryGetValue(group.Key, out var selection);
+                using var panel = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    Rect foldout = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight, GUILayout.Width(14));
+                    if (EditorGUI.Foldout(foldout, expanded, GUIContent.none) != expanded)
+                    {
+                        (rendererTarget, slot) = expanded ? (null, 0) : group.Slots[0];
+                        GUIUtility.ExitGUI();
+                    }
 
-                Material material = materials[index];
-                var label = new GUIContent(material ? material.name : T(Message.EmptySlot), AssetDatabase.GetAssetPath(material));
-                EditorGUILayout.LabelField(label);
+                    Material current = group.Material;
+                    var label = new GUIContent(current ? current.name : T(Message.EmptySlot), T(Message.ChooseMaterial));
+                    Rect field = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
+                    using var disabled = new EditorGUI.DisabledScope(!editable || !group.Slots.Any(entry => IsSelected(selection, entry)));
+                    if (EditorGUI.DropdownButton(field, label, FocusType.Keyboard))
+                    {
+                        pickerGroup = group;
+                        pickerSlots = group.Slots.Where(entry => IsSelected(selection, entry)).ToArray();
+                        EditorGUIUtility.ShowObjectPicker<Material>(current, false, string.Empty, GetInstanceID());
+                    }
+                }
+
+                if (expanded)
+                    DrawGroupContents(group, selection, editable);
             }
         }
 
-        private void DrawSwitcher(Material current)
+        private void DrawGroupContents(MaterialGroup group, HashSet<(Renderer Renderer, int Index)> selection, bool editable)
+        {
+            EditorGUILayout.LabelField("Renderer", EditorStyles.miniBoldLabel);
+            foreach (var entries in group.Slots.Where(entry => entry.Renderer).GroupBy(entry => entry.Renderer))
+            {
+                string path = AnimationUtility.CalculateTransformPath(entries.Key.transform, target.transform);
+                string indices = string.Join(", ", entries.Select(entry => (entry.Index + 1).ToString()));
+                var label = new GUIContent($"{(path.Length > 0 ? path : target.name)}  ({indices})");
+                bool any = entries.Any(entry => IsSelected(selection, entry));
+                bool all = entries.All(entry => IsSelected(selection, entry));
+                bool previousMixed = EditorGUI.showMixedValue;
+                EditorGUI.showMixedValue = any && !all;
+                EditorGUI.BeginChangeCheck();
+                bool include = EditorGUILayout.ToggleLeft(label, all);
+                bool changed = EditorGUI.EndChangeCheck();
+                EditorGUI.showMixedValue = previousMixed;
+                if (!changed)
+                    continue;
+                if (selection == null)
+                {
+                    selection = group.Slots.ToHashSet();
+                    selectedSlots[group.Key] = selection;
+                }
+                if (include)
+                    selection.UnionWith(entries);
+                else
+                    selection.ExceptWith(entries);
+            }
+
+            DrawSwitcher(group, selection, editable);
+        }
+
+        private static bool IsSelected(HashSet<(Renderer Renderer, int Index)> selection, (Renderer Renderer, int Index) entry)
+            => selection == null || selection.Contains(entry);
+
+        private void DrawSwitcher(MaterialGroup group, HashSet<(Renderer Renderer, int Index)> selection, bool editable)
         {
             EditorGUILayout.Space();
             if (!folder || candidates.Length == 0)
@@ -217,13 +267,13 @@ namespace Harukoto.MaterialPreviewer
                 return;
             }
 
-            int currentIndex = Array.IndexOf(candidates, current);
-            EditorGUILayout.LabelField(T(Message.SwitchSlot, slot + 1), currentIndex < 0
-                ? T(Message.CandidateCount, candidates.Length)
+            int currentIndex = Array.IndexOf(candidates, group.Material);
+            EditorGUILayout.LabelField(T(Message.SwitchGroup), currentIndex < 0
+                ? string.Format(T(Message.CandidateCount), candidates.Length)
                 : $"{currentIndex + 1} / {candidates.Length}");
 
             using var row = new EditorGUILayout.HorizontalScope();
-            using var disabled = new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode);
+            using var disabled = new EditorGUI.DisabledScope(!editable || !group.Slots.Any(entry => IsSelected(selection, entry)));
             int nextIndex = currentIndex;
             if (GUILayout.Button(new GUIContent("←", T(Message.Previous)), EditorStyles.miniButtonLeft, GUILayout.Width(30)))
                 nextIndex = currentIndex <= 0 ? candidates.Length - 1 : currentIndex - 1;
@@ -246,20 +296,39 @@ namespace Harukoto.MaterialPreviewer
                 nextIndex = picked;
 
             if (nextIndex >= 0 && nextIndex != currentIndex)
-                ReplaceMaterial(rendererTarget, slot, candidates[nextIndex]);
+                ApplyMaterial(group, group.Slots.Where(entry => IsSelected(selection, entry)), candidates[nextIndex]);
+        }
+
+        private bool HandleMaterialPicker()
+        {
+            Event evt = Event.current;
+            if (pickerGroup == null || evt.type != EventType.ExecuteCommand ||
+                (evt.commandName != "ObjectSelectorClosed" && evt.commandName != "ObjectSelectorCanceled") ||
+                EditorGUIUtility.GetObjectPickerControlID() != GetInstanceID())
+                return false;
+
+            MaterialGroup group = pickerGroup;
+            var slots = pickerSlots;
+            pickerGroup = null;
+            pickerSlots = null;
+            if (evt.commandName == "ObjectSelectorClosed" && !EditorApplication.isPlayingOrWillChangePlaymode)
+                ApplyMaterial(group, slots, EditorGUIUtility.GetObjectPickerObject() as Material);
+            evt.Use();
+            return true;
+        }
+
+        private void ApplyMaterial(MaterialGroup group, IEnumerable<(Renderer Renderer, int Index)> slots, Material material)
+        {
+            var updated = MaterialGroup.Replace(slots, group.Material, material);
+            if (updated.Length == 0)
+                return;
+
+            // Keep the checked slots active if their new material joins another group.
+            selectedSlots[material ? material.GetInstanceID() : 0] = updated.ToHashSet();
+            (rendererTarget, slot) = updated[0];
+            Repaint();
         }
 
         private string T(Message message) => MaterialSwitcherText.Get(language, message);
-        private string T(Message message, int value) => string.Format(T(message), value);
-
-        private static void ReplaceMaterial(Renderer renderer, int slotIndex, Material material)
-        {
-            var materials = renderer.sharedMaterials;
-            Undo.RecordObject(renderer, "Switch Material");
-            materials[slotIndex] = material;
-            renderer.sharedMaterials = materials;
-            PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
-            SceneView.RepaintAll();
-        }
     }
 }

@@ -8,26 +8,33 @@ Try VRChat avatar hair colors in Unity’s Scene view using a pair of arrow butt
 
 ## Installation
 
+**VCC / ALCOM** — Choose `Add Repository` under `Settings > Packages` in VCC or `Packages` in ALCOM, then enter the URL below. Add **Material Switcher** from your project's package management screen.
+
+```text
+https://raw.githubusercontent.com/Harukoto-Project/material-switcher/vpm/index.json
+```
+
 **Git URL** — Open `Window > Package Manager`, select `Add package from git URL...` from the `+` menu, and enter the following URL.
 
 ```text
 https://github.com/Harukoto-Project/material-switcher.git
 ```
 
-**Unity Package** — Download the `.unitypackage` from [GitHub Releases](https://github.com/Harukoto-Project/material-switcher/releases) and import it using `Assets > Import Package > Custom Package...`.
+**Unity Package for adding the repository** — Import [Material-Switcher-Repository.unitypackage](https://raw.githubusercontent.com/Harukoto-Project/material-switcher/vpm/Material-Switcher-Repository.unitypackage). Click `Add to VCC` or `Add to ALCOM` and confirm in the app. You can reopen the installer via `Harukoto Project > Add Material Switcher Repository`. Then add **Material Switcher** through VCC or ALCOM.
 
-Use one installation method per project.
+Use either VPM or a Git URL to install the tool in a given project. When migrating from the old standalone `.unitypackage`, remove the old `Assets/MaterialSwitcher` folder in Unity first.
 
 ## Usage
 
-1. Select an avatar or hair object in the Hierarchy and open `Tools > Material Switcher`. To change the target, select another object and click `Use Selection`.
-2. Assign a material folder from the Project window, then choose a `Renderer` and a slot. The material list includes `.mat` files in subfolders.
-3. Switch materials with `←` / `→` or the dropdown. Changes appear immediately in the selected slot and can be undone with Unity’s Undo. Save the scene or prefab to keep the change.
+1. Select an avatar or hair object in the Hierarchy and open `Harukoto Project > Material Switcher`. To change the target, select another object and click `Use Selection`.
+2. Expand a material row and check the renderers you want to change. The numbers next to each renderer identify its slots that use the material.
+3. Click the material name to open Unity's picker. To switch with `←` / `→` or the dropdown, assign a material folder from the Project window. The list includes `.mat` files in subfolders.
+4. The change applies immediately to the matching slots on the checked renderers. Unity’s Undo reverts the whole change. Save the scene or prefab to keep it.
 
 The `Language` menu offers Japanese, English, Korean, Simplified Chinese, and Traditional Chinese (Taiwan).
 
 ## Releases
 
-On branch pushes, GitHub Actions builds a `.unitypackage` and attaches it to a release draft. The first eight characters of the commit SHA are used for both the title and the tag. Publishing the draft makes the package available on the Releases page.
+On branch pushes, GitHub Actions builds a repository installer `.unitypackage` and attaches it to a release draft. The first eight characters of the commit SHA are used for both the title and the tag. Pushing a new `package.json` version to `main` adds it to the VPM repository.
 
 [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)

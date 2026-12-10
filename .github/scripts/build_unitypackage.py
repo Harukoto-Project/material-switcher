@@ -7,9 +7,10 @@ import tarfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DESTINATION = "Assets/MaterialSwitcher"
+INSTALLER = ROOT / "RepositoryInstaller~"
+DESTINATION = "Assets/MaterialSwitcherRepository"
 ROOT_META = b"""fileFormatVersion: 2
-guid: d6f88c4dbd014a39bba6179d58d83320
+guid: bdf75a936f4a4f4bb6daf77c988df4bd
 folderAsset: yes
 DefaultImporter:
   externalObjects: {}
@@ -45,12 +46,13 @@ def add_asset(archive, path, meta, data, used_guids):
 
 
 def build(output):
-    editor = ROOT / "Editor"
-    assets = [ROOT / "LICENSE", editor]
+    editor = INSTALLER / "Editor"
+    assets = [editor]
     assets.extend(path for path in sorted(editor.rglob("*")) if path.suffix != ".meta")
     entries = [(DESTINATION, ROOT_META, None)]
+    entries.append((f"{DESTINATION}/LICENSE", (INSTALLER / "LICENSE.meta").read_bytes(), (ROOT / "LICENSE").read_bytes()))
     for asset in assets:
-        path = f"{DESTINATION}/{asset.relative_to(ROOT).as_posix()}"
+        path = f"{DESTINATION}/{asset.relative_to(INSTALLER).as_posix()}"
         meta = asset.with_name(f"{asset.name}.meta").read_bytes()
         entries.append((path, meta, None if asset.is_dir() else asset.read_bytes()))
 
@@ -63,6 +65,6 @@ def build(output):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Build Material Switcher as a Unity asset package.")
+    parser = argparse.ArgumentParser(description="Build the Material Switcher repository installer.")
     parser.add_argument("output", type=Path)
     build(parser.parse_args().output)

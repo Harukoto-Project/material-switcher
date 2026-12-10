@@ -20,7 +20,7 @@ jobs:
 
       - name: Build Unity package
         shell: bash
-        run: python3 .github/scripts/build_unitypackage.py "dist/Material-Switcher-${GITHUB_SHA:0:8}.unitypackage"
+        run: python3 .github/scripts/build_unitypackage.py "dist/Material-Switcher-Repository-${GITHUB_SHA:0:8}.unitypackage"
 
       - name: Create or update the release draft
         shell: bash
@@ -29,7 +29,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="${GITHUB_SHA:0:8}"
-          archive="dist/Material-Switcher-${tag}.unitypackage"
+          archive="dist/Material-Switcher-Repository-${tag}.unitypackage"
           existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
             --jq ".[] | select(.tag_name == \"$tag\") | [.target_commitish, .draft] | @tsv")
 

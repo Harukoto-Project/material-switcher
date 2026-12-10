@@ -9,8 +9,9 @@ IssueとPull Requestを歓迎します。
 
 ## 提出前の確認
 
-- Unityのテスト用プロジェクトで `package.json` を `Add package from disk...` から選びます。`Tools > Material Switcher` からスロットを切り替えて、Undoで戻せることを確認してください。
-- `python .github/scripts/build_unitypackage.py dist/Material-Switcher.unitypackage` で `.unitypackage` を生成します。別のテスト用プロジェクトで読み込んで、メニューを開けることを確認してください。
+- Unityのテスト用プロジェクトで `package.json` を `Add package from disk...` から選びます。`Harukoto Project > Material Switcher` で複数のRendererを選び、置き換えをUndoで一括して戻せることを確認してください。
+- `python .github/scripts/build_unitypackage.py dist/Material-Switcher-Repository.unitypackage` でリポジトリ追加用の `.unitypackage` を生成します。別のテスト用プロジェクトに読み込んで、リポジトリのURLを確認してください。
+- `python .github/scripts/publish_vpm.py dist/vpm-test Harukoto-Project/material-switcher` でVPM用リポジトリのJSONとZIPをローカルに生成できます。
 
 ## バグ報告
 
