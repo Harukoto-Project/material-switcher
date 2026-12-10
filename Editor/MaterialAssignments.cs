@@ -6,25 +6,14 @@ using UnityEngine;
 
 namespace Harukoto.MaterialPreviewer
 {
-    internal sealed class MaterialGroup
+    internal static class MaterialAssignments
     {
-        internal readonly Material Material;
-        internal readonly (Renderer Renderer, int Index)[] Slots;
-        internal int Key => Material ? Material.GetInstanceID() : 0;
-
-        private MaterialGroup(Material material, (Renderer Renderer, int Index)[] slots)
-        {
-            Material = material;
-            Slots = slots;
-        }
-
-        internal static MaterialGroup[] Collect(IEnumerable<Renderer> renderers)
+        internal static (Renderer Renderer, int Index)[] FindSlots(IEnumerable<Renderer> renderers, Material material)
         {
             return renderers.Where(renderer => renderer)
-                .SelectMany(renderer => renderer.sharedMaterials.Select((material, index) =>
-                    (Material: material ? material : null, Slot: (Renderer: renderer, Index: index))))
-                .GroupBy(entry => entry.Material)
-                .Select(group => new MaterialGroup(group.Key, group.Select(entry => entry.Slot).ToArray()))
+                .SelectMany(renderer => renderer.sharedMaterials.Select((current, index) => (current, index))
+                    .Where(entry => entry.current == material)
+                    .Select(entry => (Renderer: renderer, Index: entry.index)))
                 .ToArray();
         }
 
