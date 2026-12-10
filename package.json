@@ -1,0 +1,8 @@
+{
+  "name": "com.harukoto.material-switcher",
+  "version": "0.1.0",
+  "displayName": "Material Switcher",
+  "description": "Browse materials from a project folder on an avatar's renderer in the Unity Editor.",
+  "unity": "2022.3",
+  "license": "Apache-2.0"
+}

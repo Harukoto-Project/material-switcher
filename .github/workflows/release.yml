@@ -1,0 +1,51 @@
+name: Draft Unity package release
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unitypackage-${{ github.sha }}
+
+jobs:
+  draft-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Build Unity package
+        shell: bash
+        run: python3 .github/scripts/build_unitypackage.py "dist/Material-Switcher-${GITHUB_SHA:0:8}.unitypackage"
+
+      - name: Create or update the release draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="${GITHUB_SHA:0:8}"
+          archive="dist/Material-Switcher-${tag}.unitypackage"
+          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | [.target_commitish, .draft] | @tsv")
+
+          case "$existing" in
+            "")
+              gh release create "$tag" "$archive" --title "$tag" --draft \
+                --target "$GITHUB_SHA" --notes "Commit: $GITHUB_SHA"
+              ;;
+            "$GITHUB_SHA"$'\ttrue')
+              gh release upload "$tag" "$archive" --clobber
+              ;;
+            "$GITHUB_SHA"$'\tfalse')
+              echo "Release $tag is already published."
+              ;;
+            *)
+              echo "::error::Release tag $tag already belongs to a different commit."
+              exit 1
+              ;;
+          esac
