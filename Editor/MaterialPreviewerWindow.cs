@@ -15,8 +15,11 @@ namespace Harukoto.MaterialPreviewer
         [SerializeField] private DefaultAsset folder;
 
         private Renderer[] renderers = Array.Empty<Renderer>();
-        private (Renderer Renderer, Material[] Materials)[] groups = Array.Empty<(Renderer, Material[])>();
+        private (Renderer Renderer, MaterialAssignments.Usage[] Materials)[] groups =
+            Array.Empty<(Renderer, MaterialAssignments.Usage[])>();
+        private Renderer[] scopeRenderers = Array.Empty<Renderer>();
         private readonly HashSet<Renderer> checkedRenderers = new HashSet<Renderer>();
+        private bool showRendererScope;
         private Replacement picker;
         private Replacement previousReplacement;
         private Material[] candidates = Array.Empty<Material>();
@@ -96,10 +99,16 @@ namespace Harukoto.MaterialPreviewer
             }
 
             if (Event.current.type == EventType.Layout)
-                groups = renderers.Where(renderer => renderer)
-                    .Select(renderer => (Renderer: renderer, Materials: renderer.sharedMaterials))
-                    .Where(group => group.Materials.Length > 0)
-                    .ToArray();
+            {
+                groups = MaterialAssignments.CollectRows(renderers);
+                var available = groups.SelectMany(group => group.Materials)
+                    .SelectMany(usage => usage.Slots)
+                    .Select(slot => slot.Renderer)
+                    .ToHashSet();
+                scopeRenderers = renderers.Where(available.Contains).ToArray();
+                if (checkedRenderers.RemoveWhere(renderer => !available.Contains(renderer)) > 0)
+                    previousReplacement = null;
+            }
             if (groups.Length == 0)
             {
                 EditorGUILayout.HelpBox(T(Message.NoSlots), MessageType.Info);
@@ -153,8 +162,6 @@ namespace Harukoto.MaterialPreviewer
                     .Where(item => item is MeshRenderer || item is SkinnedMeshRenderer)
                     .ToArray()
                 : Array.Empty<Renderer>();
-            if (checkedRenderers.RemoveWhere(renderer => !renderer || !renderers.Contains(renderer)) > 0)
-                previousReplacement = null;
         }
 
         private void LoadCandidates()
@@ -190,7 +197,7 @@ namespace Harukoto.MaterialPreviewer
                 EditorGUILayout.HelpBox(T(folder ? Message.EmptyFolder : Message.ChooseFolder), MessageType.Info);
 
             DrawGroupToolbar();
-            float availableWidth = Mathf.Max(90, position.width - 56);
+            float availableWidth = Mathf.Max(128, position.width - 56);
             float minimumWidth = hasCandidates ? 170 : 128;
             int columns = Mathf.Max(1, Mathf.FloorToInt((availableWidth + 4) / (minimumWidth + 4)));
             float cellWidth = Mathf.Min(210, (availableWidth - 4 * (columns - 1)) / columns);
@@ -198,20 +205,10 @@ namespace Harukoto.MaterialPreviewer
             {
                 using var row = new EditorGUILayout.HorizontalScope(EditorStyles.helpBox);
                 Renderer renderer = group.Renderer;
-                string path = AnimationUtility.CalculateTransformPath(renderer.transform, target.transform);
-                string rendererName = path.Length > 0 ? path : target.name;
-                bool wasChecked = checkedRenderers.Contains(renderer);
                 Rect checkbox = GUILayoutUtility.GetRect(16, EditorGUIUtility.singleLineHeight, GUILayout.Width(16));
-                if (EditorGUI.Toggle(checkbox, wasChecked) != wasChecked)
-                {
-                    if (wasChecked)
-                        checkedRenderers.Remove(renderer);
-                    else
-                        checkedRenderers.Add(renderer);
-                    previousReplacement = null;
-                }
+                SetRendererChecked(renderer, EditorGUI.Toggle(checkbox, checkedRenderers.Contains(renderer)));
                 if (Event.current.type == EventType.Repaint)
-                    GUI.Label(checkbox, new GUIContent(string.Empty, rendererName), GUIStyle.none);
+                    GUI.Label(checkbox, new GUIContent(string.Empty, RendererPath(renderer)), GUIStyle.none);
 
                 using var cells = new EditorGUILayout.VerticalScope();
                 using var disabled = new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode);
@@ -222,11 +219,17 @@ namespace Harukoto.MaterialPreviewer
                     for (int index = start; index < end; index++)
                     {
                         Rect cell = GUILayoutUtility.GetRect(cellWidth, EditorGUIUtility.singleLineHeight, GUILayout.Width(cellWidth));
-                        var origin = (renderer, index);
-                        Material material = group.Materials[index];
+                        MaterialAssignments.Usage usage = group.Materials[index];
+                        using var outOfScope = new EditorGUI.DisabledScope(checkedRenderers.Count > 0 &&
+                            !usage.Slots.Any(slot => checkedRenderers.Contains(slot.Renderer)));
+                        if (usage.Slots.Length > 1)
+                        {
+                            cell.width -= 27;
+                            GUI.Label(new Rect(cell.xMax + 2, cell.y, 25, cell.height), $"×{usage.Slots.Length}", EditorStyles.miniLabel);
+                        }
                         if (hasCandidates)
-                            cell = DrawSwitcher(cell, origin, material);
-                        DrawReplacement(cell, origin, material);
+                            cell = DrawSwitcher(cell, usage);
+                        DrawReplacement(cell, usage);
                     }
                     GUILayout.FlexibleSpace();
                 }
@@ -235,33 +238,64 @@ namespace Harukoto.MaterialPreviewer
 
         private void DrawGroupToolbar()
         {
-            int checkedCount = groups.Count(group => checkedRenderers.Contains(group.Renderer));
-            EditorGUILayout.LabelField(T(Message.Slots), $"{checkedCount} / {groups.Length}", EditorStyles.boldLabel);
-            using var toolbar = new EditorGUILayout.HorizontalScope();
-            using (new EditorGUI.DisabledScope(checkedCount == groups.Length))
+            string scopeLabel = T(Message.RendererScope);
+            if (checkedRenderers.Count > 0)
+                scopeLabel += $" ({checkedRenderers.Count} / {scopeRenderers.Length})";
+            bool nextScope = EditorGUILayout.Foldout(showRendererScope, scopeLabel, true);
+            if (nextScope != showRendererScope)
             {
-                if (GUILayout.Button(T(Message.SelectAll), EditorStyles.miniButtonLeft))
+                showRendererScope = nextScope;
+                GUIUtility.ExitGUI();
+            }
+            if (showRendererScope)
+            {
+                foreach (Renderer renderer in scopeRenderers)
+                    SetRendererChecked(renderer, EditorGUILayout.ToggleLeft(RendererPath(renderer), checkedRenderers.Contains(renderer)));
+            }
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(checkedRenderers.Count == scopeRenderers.Length))
                 {
-                    checkedRenderers.UnionWith(groups.Select(group => group.Renderer));
+                    if (GUILayout.Button(T(Message.SelectAll), EditorStyles.miniButtonLeft))
+                    {
+                        checkedRenderers.UnionWith(scopeRenderers);
+                        previousReplacement = null;
+                    }
+                }
+                if (GUILayout.Button(T(Message.InvertSelection), EditorStyles.miniButtonMid))
+                {
+                    checkedRenderers.SymmetricExceptWith(scopeRenderers);
                     previousReplacement = null;
                 }
+                if (GUILayout.Button(T(Message.Refresh), EditorStyles.miniButtonRight))
+                {
+                    refreshRenderers = true;
+                    refreshCandidates = true;
+                    previousReplacement = null;
+                    Repaint();
+                }
             }
-            if (GUILayout.Button(T(Message.InvertSelection), EditorStyles.miniButtonMid))
-            {
-                checkedRenderers.SymmetricExceptWith(groups.Select(group => group.Renderer));
-                previousReplacement = null;
-            }
-            if (GUILayout.Button(T(Message.Refresh), EditorStyles.miniButtonRight))
-            {
-                refreshRenderers = true;
-                refreshCandidates = true;
-                previousReplacement = null;
-                Repaint();
-            }
+            EditorGUILayout.LabelField(T(Message.Slots), EditorStyles.boldLabel);
         }
 
-        private void DrawReplacement(Rect field, (Renderer Renderer, int Index) origin, Material original)
+        private string RendererPath(Renderer renderer)
         {
+            string path = AnimationUtility.CalculateTransformPath(renderer.transform, target.transform);
+            return path.Length > 0 ? path : target.name;
+        }
+
+        private void SetRendererChecked(Renderer renderer, bool isChecked)
+        {
+            bool changed = isChecked ? checkedRenderers.Add(renderer) : checkedRenderers.Remove(renderer);
+            if (changed)
+                previousReplacement = null;
+        }
+
+        private void DrawReplacement(Rect field, MaterialAssignments.Usage usage)
+        {
+            var origin = usage.Slots[0];
+            Material original = usage.Material;
             string controlName = $"MaterialReplacement-{origin.Renderer.GetInstanceID()}-{origin.Index}";
             Event evt = Event.current;
             bool clicked = evt.type == EventType.MouseDown && evt.button == 0 && field.Contains(evt.mousePosition);
@@ -277,31 +311,32 @@ namespace Harukoto.MaterialPreviewer
             if (openPicker)
             {
                 GUI.FocusControl(controlName);
-                picker = GetReplacement(origin, original);
+                picker = GetReplacement(usage);
                 EditorGUIUtility.ShowObjectPicker<Material>(original, false, string.Empty, GetInstanceID());
             }
             else if (GUI.enabled && replacement != original)
             {
-                ApplyMaterial(GetReplacement(origin, original), replacement);
+                ApplyMaterial(GetReplacement(usage), replacement);
             }
         }
 
-        private Rect DrawSwitcher(Rect cell, (Renderer Renderer, int Index) origin, Material original)
+        private Rect DrawSwitcher(Rect cell, MaterialAssignments.Usage usage)
         {
             const float buttonWidth = 17;
             cell.width -= 3 * buttonWidth + 2;
             var button = new Rect(cell.xMax + 2, cell.y, buttonWidth, cell.height);
-            int currentIndex = Array.IndexOf(candidates, original);
+            int currentIndex = Array.IndexOf(candidates, usage.Material);
             if (GUI.Button(button, new GUIContent("←", T(Message.Previous)), EditorStyles.miniButtonLeft))
-                ApplyMaterial(GetReplacement(origin, original), candidates[currentIndex <= 0 ? candidates.Length - 1 : currentIndex - 1]);
+                ApplyMaterial(GetReplacement(usage, cycling: true),
+                    candidates[currentIndex <= 0 ? candidates.Length - 1 : currentIndex - 1], cycling: true);
 
             button.x += buttonWidth;
             if (GUI.Button(button, new GUIContent("→", T(Message.Next)), EditorStyles.miniButtonMid))
-                ApplyMaterial(GetReplacement(origin, original), candidates[(currentIndex + 1) % candidates.Length]);
+                ApplyMaterial(GetReplacement(usage, cycling: true), candidates[(currentIndex + 1) % candidates.Length], cycling: true);
 
             button.x += buttonWidth;
             if (GUI.Button(button, new GUIContent("▾", T(Message.ChooseMaterial)), EditorStyles.miniButtonRight))
-                ShowCandidates(button, GetReplacement(origin, original), currentIndex);
+                ShowCandidates(button, GetReplacement(usage), currentIndex);
             return cell;
         }
 
@@ -337,25 +372,26 @@ namespace Harukoto.MaterialPreviewer
             return true;
         }
 
-        private Replacement GetReplacement((Renderer Renderer, int Index) origin, Material original)
+        private Replacement GetReplacement(MaterialAssignments.Usage usage, bool cycling = false)
         {
-            if (!checkedRenderers.Contains(origin.Renderer))
-                return new Replacement(origin, original, new[] { origin });
-
-            if (previousReplacement != null && previousReplacement.Origin == origin && previousReplacement.Original == original)
+            if (cycling && previousReplacement != null && previousReplacement.Original == usage.Material &&
+                usage.Slots.Contains(previousReplacement.Slots[0]))
                 return previousReplacement;
 
-            return new Replacement(origin, original, MaterialAssignments.FindSlots(checkedRenderers, original));
+            var slots = checkedRenderers.Count == 0
+                ? usage.Slots
+                : usage.Slots.Where(slot => checkedRenderers.Contains(slot.Renderer)).ToArray();
+            return new Replacement(usage.Material, slots);
         }
 
-        private void ApplyMaterial(Replacement edit, Material material)
+        private void ApplyMaterial(Replacement edit, Material material, bool cycling = false)
         {
             var changed = MaterialAssignments.Replace(edit.Slots, edit.Original, material);
             if (changed.Length == 0)
                 return;
 
             // Repeated cycling from the same field should keep the original set of slots.
-            previousReplacement = new Replacement(edit.Origin, material, changed);
+            previousReplacement = cycling ? new Replacement(material, changed) : null;
             Repaint();
         }
 
@@ -363,13 +399,11 @@ namespace Harukoto.MaterialPreviewer
 
         private sealed class Replacement
         {
-            internal readonly (Renderer Renderer, int Index) Origin;
             internal readonly Material Original;
             internal readonly (Renderer Renderer, int Index)[] Slots;
 
-            internal Replacement((Renderer Renderer, int Index) origin, Material original, (Renderer Renderer, int Index)[] slots)
+            internal Replacement(Material original, (Renderer Renderer, int Index)[] slots)
             {
-                Origin = origin;
                 Original = original;
                 Slots = slots;
             }

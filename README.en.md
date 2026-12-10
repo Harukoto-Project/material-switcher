@@ -27,8 +27,8 @@ Use either VPM or a Git URL to install the tool in a given project. When migrati
 ## Usage
 
 1. Select an avatar or hair object in the Hierarchy and open `Harukoto Project > Material Switcher`. To change the target, select another object and click `Use Selection`.
-2. Each renderer has a row of material fields. Click a field to open Unity's picker, or drag a material into it to replace the current one.
-3. For a bulk replacement, check the boxes at the left of the rows, then replace the material in one of those rows. Matching materials in all checked rows change together. Editing an unchecked row affects only that field.
+2. A renderer's material fields are shown together. Each material asset appears once, on the first row that uses it. `×N` shows the number of slots using it. Click a field to open Unity's picker, or drag in a material to replace it.
+3. With no renderers checked, a replacement applies to all slots using the material. To limit the edit to specific renderers, use the checkboxes at the left of the rows or under `Filter Renderers`.
 4. Assign a material folder to switch between its `.mat` files, including subfolders, with `←` / `→` or the dropdown. Undo restores the change. Save the scene or prefab to keep it.
 
 The `Language` menu offers Japanese, English, Korean, Simplified Chinese, and Traditional Chinese (Taiwan).

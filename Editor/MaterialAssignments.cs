@@ -8,12 +8,28 @@ namespace Harukoto.MaterialPreviewer
 {
     internal static class MaterialAssignments
     {
-        internal static (Renderer Renderer, int Index)[] FindSlots(IEnumerable<Renderer> renderers, Material material)
+        internal sealed class Usage
+        {
+            internal readonly Material Material;
+            internal readonly (Renderer Renderer, int Index)[] Slots;
+
+            internal Usage(Material material, (Renderer Renderer, int Index)[] slots)
+            {
+                Material = material;
+                Slots = slots;
+            }
+        }
+
+        internal static (Renderer Renderer, Usage[] Materials)[] CollectRows(IEnumerable<Renderer> renderers)
         {
             return renderers.Where(renderer => renderer)
-                .SelectMany(renderer => renderer.sharedMaterials.Select((current, index) => (current, index))
-                    .Where(entry => entry.current == material)
-                    .Select(entry => (Renderer: renderer, Index: entry.index)))
+                .SelectMany(renderer => renderer.sharedMaterials.Select((material, index) =>
+                    (Material: material ? material : null, Slot: (Renderer: renderer, Index: index))))
+                // Empty slots have no shared asset identity, so they stay individually editable.
+                .GroupBy(entry => (entry.Material, Empty: entry.Material ? ((Renderer, int)?)null : entry.Slot))
+                .Select(group => new Usage(group.Key.Material, group.Select(entry => entry.Slot).ToArray()))
+                .GroupBy(usage => usage.Slots[0].Renderer)
+                .Select(row => (Renderer: row.Key, Materials: row.ToArray()))
                 .ToArray();
         }
 
